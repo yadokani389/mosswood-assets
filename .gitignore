@@ -1,0 +1,7 @@
+/.direnv/
+/result
+/result-*
+/output/
+/assets/polyhaven/*/
+__pycache__/
+*.blend1
