@@ -95,14 +95,42 @@ def detail(name):
         maps.append(image)
     return maps
 
+def needles():
+    rng=random.Random(912)
+    pixels=np.zeros((512,256,4),'f')
+    def stroke(x,y,dx,dy,r,tone):
+        u=np.arange(max(0,int(x+min(dx,0)-r)),min(256,int(x+max(dx,0)+r+1)))
+        v=np.arange(max(0,int(y+min(dy,0)-r)),min(512,int(y+max(dy,0)+r+1)))[:,None]
+        t=np.clip(((u-x)*dx+(v-y)*dy)/(dx*dx+dy*dy),0,1)
+        mask=(u-x-t*dx)**2+(v-y-t*dy)**2<(r*(1-.68*t))**2
+        rows,cols=mask.nonzero()
+        pixels[v[rows,0],u[cols]]=[tone,tone,.89*tone,1]
+    stroke(128,2,0,499,5,.36)
+    for i in range(30):
+        y=20+i*16
+        dx=(-1)**i*(.28+.72*sin(pi*y/512)**.72)*rng.uniform(68,111)
+        dy=min(500-y,rng.uniform(37,89))
+        stroke(128,y,dx,dy,3.2,.52)
+        for j in range(29):
+            t=(j+1)/31
+            a=atan2(dy,dx)+(-1)**j*rng.uniform(.45,1.18)*(1-.5*t)
+            s=min(504-y-dy*t,rng.uniform(14,34)*(1-.44*t))
+            stroke(128+dx*t,y+dy*t,s*cos(a),s*sin(a),rng.uniform(1.8,3.5),rng.uniform(.52,1))
+    assert .25<pixels[:,:,3].mean()<.8
+    image=bpy.data.images.new('Hinoki needles',width=256,height=512,alpha=True)
+    image.pixels.foreach_set(pixels.ravel())
+    image.pack()
+    return image
+
 def material(name,rough,shape=None,depth=1):
     m=bpy.data.materials.new(name)
     m.use_nodes=True
     t=m.node_tree
     p=t.nodes.get('Principled BSDF')
     p.inputs['Roughness'].default_value=rough
-    if name=='Leaves':
-        p.inputs['Subsurface Weight'].default_value=.055
+    if name in ('Leaves','Needles'):
+        p.inputs['Subsurface Weight'].default_value=.035
+        p.inputs['Specular IOR Level'].default_value=.24
     def node(kind,x,y):
         n=t.nodes.new('ShaderNode'+kind)
         n.location=x,y
@@ -110,6 +138,14 @@ def material(name,rough,shape=None,depth=1):
     color=node('VertexColor',-770,410)
     color.layer_name='Tint'
     out=color.outputs[0]
+    if name=='Needles':
+        texture=node('TexImage',-900,160)
+        texture.image=needles()
+        clip=node('Math',-350,-120)
+        clip.operation='GREATER_THAN'
+        clip.inputs[1].default_value=.39
+        t.links.new(texture.outputs['Alpha'],clip.inputs[0])
+        t.links.new(clip.outputs[0],p.inputs['Alpha'])
     if shape:
         if name=='End grain':
             a,b=end_grain()
@@ -125,14 +161,17 @@ def material(name,rough,shape=None,depth=1):
                 t.links.new(scale.outputs[0],p.inputs['Roughness'])
             else:
                 t.links.new(tex.outputs[0],p.inputs['Roughness'])
-        texture=node('TexImage',-900,160)
-        texture.image=a
+    if shape or name=='Needles':
+        if shape:
+            texture=node('TexImage',-900,160)
+            texture.image=a
         mul=node('MixRGB',-350,350)
         mul.blend_type='MULTIPLY'
         mul.inputs[0].default_value=1
         t.links.new(texture.outputs[0],mul.inputs[1])
         t.links.new(out,mul.inputs[2])
         out=mul.outputs[0]
+    if shape:
         normal=node('TexImage',-900,-200)
         normal.image=b
         nm=node('NormalMap',-370,-140)
@@ -175,10 +214,12 @@ class Mesh:
         if mat in surfaces:
             tint[:,:3]=np.sqrt(tint[:,:3])*.73+.31
             if mat=='Granite':
-                tint[:,:3]*=(.64,.82,.97)
+                tint[:,:3]*=(.61,.86,.76)
             if mat=='Loam':
                 green=tint[:,1]>tint[:,0]*1.07
-                tint[green,:3]*=(.39,.61,.385)
+                x,y,z=np.asarray(self.v,'f')[green].T
+                patch=.5+.23*np.sin(1.7*x+np.cos(3*y))+.17*np.cos(2*y+.7*x)+.10*np.sin(5*x-3*y)
+                tint[green,:3]*=np.column_stack((.36+.13*patch,.33+.29*patch,.24+.1*patch))
         colors.data.foreach_set('color',tint.ravel())
         if mat not in ('Leaves','Spindrift'):
             uv=m.uv_layers.new()

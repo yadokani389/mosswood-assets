@@ -24,9 +24,12 @@ assert all('mesh' in n for n in g['nodes'])
 for mesh in g['meshes']:
     for p in mesh['primitives']:
         mat=g['materials'][p['material']]
-        scanned=mat['name'].startswith(('rock_moss_set_', 'pine_roots_', 'moss_01', 'pine_sapling_small_', 'fern_02'))
+        scanned=mat['name'].startswith(('dead_tree_trunk','rock_moss_set_', 'pine_roots_', 'moss_01', 'pine_sapling_small_', 'fern_02'))
         required={'POSITION','NORMAL','TEXCOORD_0' if scanned else 'COLOR_0'}
         assert required <= p['attributes'].keys(), mesh['name']
+        if mat['name']=='Needles':
+            assert 'TEXCOORD_0' in p['attributes'] and 'baseColorTexture' in mat['pbrMetallicRoughness']
+            assert mat['alphaMode']=='MASK' and mat['doubleSided']
         if scanned:
             assert 'normalTexture' in mat and {'baseColorTexture','metallicRoughnessTexture'} <= mat['pbrMetallicRoughness'].keys(),mat['name']
         assert 'material' in p and p.get('mode',4)==4
@@ -59,7 +62,11 @@ for name,asset in surfaces.items():
 for m in bpy.data.meshes:
     assert len(m.polygons) and not m.validate(verbose=True), m.name
     assert all(math.isfinite(x) for v in m.vertices for x in v.co)
-corners=[o.matrix_world @ Vector(v) for o in scene.objects for v in o.bound_box]
+corners=[o.matrix_world @ Vector(v) for o in scene.objects if not o.name.startswith("Woodland") for v in o.bound_box]
+slopes=scene.objects['Woodland slopes'].data
+park={tuple(v.co) for v in scene.objects['Kokedama • forest floor'].data.vertices}
+assert len(park.intersection(tuple(v.co) for v in slopes.vertices))==640
+assert scene.objects['Woodland slopes'].dimensions.x>300
 dims=[round(max(axis)-min(axis),3) for axis in zip(*corners)]
 assert 25<dims[0]<55 and 20<dims[1]<50 and 12<dims[2]<35, dims
 print('Reimport OK',dims, 'objects',len(scene.objects),'meshes',len(bpy.data.meshes),'materials',len(bpy.data.materials),'triangles',sum(len(o.data.loop_triangles) for o in scene.objects),'unique',sum(len(m.loop_triangles) for m in bpy.data.meshes))
